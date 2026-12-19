@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
+  publicDir: process.env.SCENAV_RELEASE_BUILD === '1' ? false : 'public',
   test: {
     environment: 'jsdom',
     globals: true,

@@ -11,7 +11,6 @@ Endpoints:
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import re
@@ -19,26 +18,22 @@ import uuid
 from pathlib import Path
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.schemas import (
     CapabilitiesResponse, EvaluateRequest, HealthResponse,
-    JobStatusResponse, MatchParams, MatchResult, MatchStatus,
+    JobStatusResponse, MatchParams, MatchResult,
     SamplePairInfo, SampleListResponse,
 )
 from app.services.image_loader import load_image_from_bytes, ImageLoadError
 from app.services.pipeline import run_matching_pipeline
+from app.services.job_storage import job_directory, save_job
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-
-# In-memory job store with thread-safe lock and bounded eviction
-MAX_JOB_STORE_ITEMS = 200
-_JOB_STORE: dict[str, MatchResult] = {}
-_JOB_STORE_LOCK = asyncio.Lock()
 
 MAX_UPLOAD_BYTES = settings.max_upload_mb * 1024 * 1024
 
@@ -116,6 +111,7 @@ async def get_capabilities() -> CapabilitiesResponse:
     tags=["Matching"],
 )
 async def match_images(
+    request: Request,
     reference_image: Annotated[UploadFile, File(description="Reference map/database image.")],
     query_image:     Annotated[UploadFile, File(description="Query scene image to locate.")],
     algorithm:                 Annotated[str,   Form()] = "ORB",
@@ -150,11 +146,11 @@ async def match_images(
 
     # Load and validate images
     try:
-        ref_img = load_image_from_bytes(
-            ref_bytes, reference_image.filename or "reference.jpg"
+        ref_img = await run_in_threadpool(
+            load_image_from_bytes, ref_bytes, reference_image.filename or "reference.jpg"
         )
-        qry_img = load_image_from_bytes(
-            qry_bytes, query_image.filename or "query.jpg"
+        qry_img = await run_in_threadpool(
+            load_image_from_bytes, qry_bytes, query_image.filename or "query.jpg"
         )
     except ImageLoadError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -165,6 +161,7 @@ async def match_images(
         result = await run_in_threadpool(
             run_matching_pipeline, ref_img, qry_img, params, job_id=job_id
         )
+        await run_in_threadpool(save_job, result, request.state.job_owner)
     except Exception as exc:
         logger.exception("Unexpected error in matching pipeline for job %s", job_id)
         # Return structured error rather than exposing stack trace
@@ -172,12 +169,6 @@ async def match_images(
             status_code=500,
             detail="An internal processing error occurred. Check server logs."
         )
-
-    async with _JOB_STORE_LOCK:
-        if len(_JOB_STORE) >= MAX_JOB_STORE_ITEMS:
-            for old_id in list(_JOB_STORE.keys())[:50]:
-                _JOB_STORE.pop(old_id, None)
-        _JOB_STORE[job_id] = result
 
     return result
 
@@ -191,13 +182,12 @@ async def match_images(
     response_model=JobStatusResponse,
     tags=["Matching"],
 )
-async def get_job(job_id: str) -> JobStatusResponse:
-    """Return job status and result for a previously submitted match."""
-    async with _JOB_STORE_LOCK:
-        if job_id not in _JOB_STORE:
-            raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
-        result = _JOB_STORE[job_id]
-
+async def get_job(request: Request, job_id: str) -> JobStatusResponse:
+    """Return the persisted match for a job."""
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", job_id):
+        raise HTTPException(status_code=400, detail="Invalid job ID format.")
+    job_dir = job_directory(request, job_id)
+    result = await run_in_threadpool(_load_job_result, job_dir)
     return JobStatusResponse(
         job_id=job_id,
         status=result.status.value,
@@ -213,7 +203,7 @@ async def get_job(job_id: str) -> JobStatusResponse:
     "/api/v1/artifacts/{job_id}/{filename}",
     tags=["Artifacts"],
 )
-async def get_artifact(job_id: str, filename: str) -> FileResponse:
+async def get_artifact(request: Request, job_id: str, filename: str) -> FileResponse:
     """
     Serve a generated artifact image for a valid job.
 
@@ -229,24 +219,12 @@ async def get_artifact(job_id: str, filename: str) -> FileResponse:
     if not re.match(r"^[a-zA-Z0-9_.-]+$", filename) or Path(filename).name != filename:
         raise HTTPException(status_code=400, detail="Invalid filename.")
 
-    async with _JOB_STORE_LOCK:
-        in_store = job_id in _JOB_STORE
-
-    results_root = settings.results_dir.resolve()
-    job_dir = (settings.results_dir / job_id).resolve()
+    job_dir = job_directory(request, job_id)
     artifact_path = (job_dir / filename).resolve()
-
-    if not in_store:
-        try:
-            if not job_dir.is_relative_to(results_root) or not job_dir.is_dir():
-                raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
-        except (ValueError, OSError):
-            raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
 
     try:
         if (
-            not job_dir.is_relative_to(results_root)
-            or not artifact_path.is_relative_to(job_dir)
+            not artifact_path.is_relative_to(job_dir)
             or not artifact_path.is_file()
         ):
             raise HTTPException(status_code=404, detail=f"Artifact '{filename}' not found.")
@@ -265,45 +243,35 @@ async def get_artifact(job_id: str, filename: str) -> FileResponse:
 # GET /api/v1/jobs/{job_id}/report.pdf
 # ---------------------------------------------------------------------------
 
+def _load_job_result(job_dir: Path) -> MatchResult:
+    try:
+        return MatchResult.model_validate_json((job_dir / "result.json").read_bytes())
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Job result not found.")
+    except (OSError, ValueError):
+        logger.exception("Failed to read job result from %s", job_dir)
+        raise HTTPException(status_code=500, detail="Could not read job result.")
+
+
 @router.get(
     "/api/v1/jobs/{job_id}/report.pdf",
     tags=["Reports"],
 )
-async def get_job_report_pdf(job_id: str) -> FileResponse:
+async def get_job_report_pdf(request: Request, job_id: str) -> FileResponse:
     """Generate and return an authoritative, publication-grade research report PDF for a job."""
     if not re.match(r"^[a-zA-Z0-9_-]+$", job_id):
         raise HTTPException(status_code=400, detail="Invalid job ID format.")
 
-    job_dir = (settings.results_dir / job_id).resolve()
-    results_root = settings.results_dir.resolve()
-    try:
-        if not job_dir.is_relative_to(results_root) or not job_dir.is_dir():
-            raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
-    except (ValueError, OSError):
-        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
-
+    job_dir = job_directory(request, job_id)
     pdf_path = job_dir / "research_report.pdf"
-    if not pdf_path.exists():
-        # Load result and generate
-        async with _JOB_STORE_LOCK:
-            result = _JOB_STORE.get(job_id)
-        if result is None:
-            json_path = job_dir / "result.json"
-            if not json_path.exists():
-                raise HTTPException(status_code=404, detail=f"Result data for job '{job_id}' not found.")
-            try:
-                with open(json_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                result = MatchResult.model_validate(data)
-            except Exception as exc:
-                raise HTTPException(status_code=500, detail=f"Failed to load job result: {exc}")
-
+    if not pdf_path.is_file():
+        result = await run_in_threadpool(_load_job_result, job_dir)
         from app.services.report_generator import generate_research_report_pdf
         try:
             pdf_path = await run_in_threadpool(generate_research_report_pdf, result, job_dir)
         except Exception as exc:
             logger.exception("Failed to generate PDF report for job %s", job_id)
-            raise HTTPException(status_code=500, detail=f"Failed to generate PDF report: {exc}")
+            raise HTTPException(status_code=500, detail="Failed to generate PDF report.")
 
     return FileResponse(
         str(pdf_path),
@@ -326,6 +294,9 @@ async def run_evaluation(request: EvaluateRequest) -> dict:
 
     Only manifests in the configured data/manifests/ directory are accessible.
     """
+    if settings.private_beta:
+        raise HTTPException(status_code=404, detail="Batch evaluation is unavailable.")
+
     from app.services.evaluation import aggregate_metrics, SinglePairMetrics, save_results_json, save_results_csv
     from app.services.image_loader import load_image_from_path
 
@@ -394,7 +365,7 @@ async def run_evaluation(request: EvaluateRequest) -> dict:
             ref_img = load_image_from_path(ref_path)
             qry_img = load_image_from_path(qry_path)
             job_id = str(uuid.uuid4())
-            result = run_matching_pipeline(ref_img, qry_img, params, job_id=job_id)
+            result = await run_in_threadpool(run_matching_pipeline, ref_img, qry_img, params, job_id=job_id)
             pm = SinglePairMetrics(
                 pair_id=pair_id,
                 status=result.status.value,
@@ -544,6 +515,7 @@ def _get_research_dir() -> Path:
         settings.results_dir / "visual_refinement_pass2_20261022",
         settings.results_dir / "refined_demonstration_20261022",
         settings.results_dir / "research_demo_20261022",
+        settings.data_dir / "research",
     ]:
         if (candidate / "experiment_record.json").exists():
             return candidate.resolve()

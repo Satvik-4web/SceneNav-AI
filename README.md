@@ -84,7 +84,7 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for full details.
 | Tool | Minimum version | Notes |
 |------|----------------|-------|
 | Python | 3.10 | 3.11+ recommended |
-| Node.js | 18 | 24.x used in development |
+| Node.js | 22.12 | 24.x used in development |
 | npm | 9 | Bundled with Node |
 | Git | Any | Optional |
 
@@ -144,7 +144,7 @@ On Windows, simply run:
 ```cmd
 start_all.bat
 ```
-This automatically starts both the FastAPI backend (`http://127.0.0.1:8000`) and Vite frontend (`http://localhost:5173`) in dedicated windows.
+This automatically starts both the FastAPI backend (`http://127.0.0.1:8005`) and Vite frontend (`http://localhost:5173`) in dedicated windows.
 
 Or start individually:
 - `python scripts/demo.py` — Runs the reproducible live CLI technical demonstration
@@ -158,16 +158,16 @@ Or start individually:
 
 ```bash
 # From project root
-python -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+python -m uvicorn app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8005
 ```
 
 Verify:
 ```
-curl http://127.0.0.1:8000/health
+curl http://127.0.0.1:8005/health
 # → {"status":"ok","version":"0.1.0","algorithm_version":"ORB-v1"}
 ```
 
-API docs: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+API docs: [http://127.0.0.1:8005/docs](http://127.0.0.1:8005/docs)
 
 ---
 
@@ -179,7 +179,7 @@ npm run dev
 ```
 
 Open [http://localhost:5173](http://localhost:5173).  
-The Vite dev server proxies `/api` and `/health` to `http://127.0.0.1:8000`.
+The Vite dev server proxies `/api` and `/health` to `http://127.0.0.1:8005`.
 
 ---
 
@@ -309,12 +309,16 @@ SceneNav AI's geographic localization pipeline has been validated on authentic r
 
 ---
 
+## Private beta deployment
+
+See the [deployment runbook](deploy/README.md) for the authenticated HTTPS stack, release checks, and operating limits.
+
 ## Limitations
 
 - **Planar-Scene Assumption:** Homography estimation models planar terrain surfaces. Steep relief, tall structures, or low-altitude oblique camera angles create out-of-plane parallax that violates the planar assumption.
 - **Pixel Accuracy != Navigation Accuracy:** Reprojection error and corner transfer error measure raster plane alignment against the reference image, not physical ground meters or GPS coordinates.
 - **Texture Dependence:** Feature matching degrades on featureless expanses (dense uniform tree canopies, smooth water bodies, snow).
-- **In-Memory Job Store:** Job history is held in-memory; server restart clears recent matching history.
+- **Job Storage:** Live job results survive restarts on a persistent volume. The browser’s session history clears when the page reloads.
 
 See [`docs/TECHNICAL_REPORT.md`](docs/TECHNICAL_REPORT.md), [`docs/LIMITATIONS.md`](docs/LIMITATIONS.md), and [`docs/ALGORITHMS.md`](docs/ALGORITHMS.md) for complete technical analysis.
 

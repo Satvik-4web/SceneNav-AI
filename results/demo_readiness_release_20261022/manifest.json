@@ -81,14 +81,14 @@
     },
     {
       "filename": "experiment_record.json",
-      "size_bytes": 12813,
-      "sha256": "b2268741b824a3666f1c4e22145c04b9675e528dbbba61109c04121733911490",
+      "size_bytes": 12431,
+      "sha256": "3880c431185774b31ff6b372e53994d4ab6bfafb78112bb41db976b6a46d71bf",
       "format": "JSON"
     },
     {
       "filename": "FINAL_DEMO_READINESS_REPORT.md",
       "size_bytes": 10870,
-      "sha256": "d267856c1964047d6633a5953f26f5c08457f88c66c0f40c540a5a62b4fe5461",
+      "sha256": "610bd5fd6ea9df21bf71038b51dbcd2c97a32d1015590cae7c44f435dfd101bc",
       "format": "MARKDOWN"
     },
     {

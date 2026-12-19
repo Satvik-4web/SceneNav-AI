@@ -116,7 +116,7 @@ The deliverables in `results/demo_readiness_release_20261022/` have been verifie
 | `05_temporal_urban_transformation.png` | 6,628,514 B | `fc80596cf37868705a21daddbb69c0db4b2e15bf9b9630614b076a3597cc7d5c` | VERIFIED |
 | `06_executive_research_overview.png` | 1,996,288 B | `29930e84662f896d4458d3e42f6b95657cf6ab44053cc143ca75ec80c1386a18` | VERIFIED |
 | `DEMO_SCRIPT.md` | 6,406 B | `93a63544dad6bd0b92a88db850702b6dc2c205019fa566c4d4f46427de66e2b1` | VERIFIED |
-| `experiment_record.json` | 12,813 B | `b2268741b824a3666f1c4e22145c04b9675e528dbbba61109c04121733911490` | VERIFIED |
+| `experiment_record.json` | 12,431 B | `3880c431185774b31ff6b372e53994d4ab6bfafb78112bb41db976b6a46d71bf` | VERIFIED |
 | `REPRODUCIBILITY_GUIDE.md` | 4,792 B | `13f29808444bfe9e0f09d5d8c610401336c466126e5c113c7624b1432db9ce99` | VERIFIED |
 
 > [!NOTE]

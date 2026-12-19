@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Optional
 
 from PIL import Image as PILImage
@@ -523,7 +524,14 @@ def generate_research_report_pdf(result: MatchResult, job_dir: Path) -> Path:
         story.append(Spacer(1, 3))
 
     # Build PDF
-    doc.build(story)
+    with NamedTemporaryFile(dir=job_dir, suffix=".pdf", delete=False) as temporary:
+        pending = Path(temporary.name)
+    try:
+        doc.filename = str(pending)
+        doc.build(story)
+        pending.replace(pdf_path)
+    finally:
+        pending.unlink(missing_ok=True)
     logger.info("Successfully generated research report PDF at %s (%d bytes)", pdf_path, pdf_path.stat().st_size)
     return pdf_path
 

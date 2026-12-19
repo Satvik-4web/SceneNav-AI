@@ -13,6 +13,7 @@ Validates the full user journey in a real browser:
 from __future__ import annotations
 
 import os
+from base64 import b64encode
 import subprocess
 import sys
 import time
@@ -24,10 +25,10 @@ import pytest
 from playwright.sync_api import Page, sync_playwright, expect
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
-SCREENSHOT_DIR = PROJECT_ROOT / "results" / "e2e_screenshots"
+SCREENSHOT_DIR = Path(os.getenv("SCENAV_SCREENSHOT_DIR", PROJECT_ROOT / "results" / "e2e_screenshots"))
 SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
-BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
+BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8005")
 
 
 def _detect_frontend_url() -> str:
@@ -52,7 +53,11 @@ FRONTEND_URL = _detect_frontend_url()
 
 def _is_url_reachable(url: str, timeout: float = 1.0) -> bool:
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "HealthCheck"})
+        headers = {"User-Agent": "HealthCheck"}
+        if os.getenv("SCENAV_TEST_USERNAME"):
+            credentials = f'{os.environ["SCENAV_TEST_USERNAME"]}:{os.environ["SCENAV_TEST_PASSWORD"]}'
+            headers["Authorization"] = "Basic " + b64encode(credentials.encode()).decode()
+        req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status in (200, 304)
     except Exception:
@@ -68,7 +73,7 @@ def live_servers() -> Generator[dict, None, None]:
     backend_up = _is_url_reachable(f"{BACKEND_URL}/health")
     if not backend_up:
         backend_proc = subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "app.main:app", "--app-dir", "backend", "--host", "127.0.0.1", "--port", "8000"],
+            [sys.executable, "-m", "uvicorn", "app.main:app", "--app-dir", "backend", "--host", "127.0.0.1", "--port", "8005"],
             cwd=str(PROJECT_ROOT),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -86,7 +91,7 @@ def live_servers() -> Generator[dict, None, None]:
         if not backend_up:
             for p in procs:
                 p.terminate()
-            pytest.fail("Backend server failed to start on http://127.0.0.1:8000")
+            pytest.fail("Backend server failed to start on http://127.0.0.1:8005")
 
     # 2. Frontend server
     frontend_up = _is_url_reachable(FRONTEND_URL)
@@ -131,11 +136,17 @@ def browser_context():
     """Launch native Chrome headlessly via Playwright."""
     with sync_playwright() as p:
         browser = p.chromium.launch(
-            channel="chrome",
+            executable_path=os.getenv("SCENAV_BROWSER_EXECUTABLE"),
+            channel=None if os.getenv("SCENAV_BROWSER_EXECUTABLE") else "chrome",
             headless=True,
-            args=["--disable-web-security", "--no-sandbox"],
         )
-        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        credentials = None
+        if os.getenv("SCENAV_TEST_USERNAME"):
+            credentials = {
+                "username": os.environ["SCENAV_TEST_USERNAME"],
+                "password": os.environ["SCENAV_TEST_PASSWORD"],
+            }
+        context = browser.new_context(viewport={"width": 1440, "height": 900}, http_credentials=credentials)
         yield context
         context.close()
         browser.close()
@@ -494,3 +505,18 @@ class TestBrowserEndToEnd:
 
         critical_errors = [e for e in console_errors if "favicon" not in e.lower()]
         assert len(critical_errors) == 0, f"Console errors encountered: {critical_errors}"
+
+    def test_10_custom_upload_reports_backend_outage(self, page: Page, live_servers: dict):
+        page.goto(live_servers["frontend"], wait_until="networkidle")
+        example = PROJECT_ROOT / "frontend/public/data/references/scene_00_reference.png"
+        for index, name in enumerate(("custom-reference.png", "custom-query.png")):
+            page.locator('input[type="file"]').nth(index).set_input_files({
+                "name": name,
+                "mimeType": "image/png",
+                "buffer": example.read_bytes(),
+            })
+
+        page.route("**/api/v1/match", lambda route: route.abort())
+        page.get_by_role("button", name="Run Matching").click()
+        expect(page.get_by_text("Matching service is unavailable.", exact=False)).to_be_visible()
+        expect(page.locator(".status-banner.success")).to_have_count(0)

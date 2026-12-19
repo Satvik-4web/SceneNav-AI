@@ -1,7 +1,7 @@
 """
 SceneNav AI — FastAPI application entry point.
 
-Start with:  uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+Start with:  uvicorn app.main:app --reload --host 127.0.0.1 --port 8005
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.config import settings
+from app.api.beta import install_beta_middleware, lifespan
 from app.api.routes import router
 
 # ---------------------------------------------------------------------------
@@ -34,8 +35,10 @@ app = FastAPI(
         "offline image matching, region estimation, and evaluation."
     ),
     version=settings.app_version,
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url=None if settings.private_beta else "/docs",
+    redoc_url=None if settings.private_beta else "/redoc",
+    openapi_url=None if settings.private_beta else "/openapi.json",
+    lifespan=lifespan,
 )
 
 # CORS — restrict to configured origins
@@ -63,6 +66,7 @@ async def global_exception_handler(request: Request, exc: Exception) -> JSONResp
 # Routes
 # ---------------------------------------------------------------------------
 
+install_beta_middleware(app)
 app.include_router(router)
 
 # ---------------------------------------------------------------------------

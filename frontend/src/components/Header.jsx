@@ -21,15 +21,11 @@ export default function Header({ activeWorkspace = 'studio', onSelectWorkspace =
       title: `Connected to local Python/FastAPI backend (${info?.version || 'v0.1.0'})`,
     },
     disconnected: {
-      label: 'Interactive Cloud Engine',
-      dotClass: 'connected',
-      title: 'Interactive client-side engine active with 51 pre-computed benchmarks and simulation.',
+      label: 'Matching unavailable',
+      dotClass: 'disconnected',
+      title: 'The live matching service is offline.',
     },
-  }[status] || {
-    label: 'Interactive Cloud Engine',
-    dotClass: 'connected',
-    title: 'Interactive client-side engine active.',
-  };
+  }[status];
 
   return (
     <header className="app-header">
