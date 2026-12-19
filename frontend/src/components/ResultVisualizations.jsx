@@ -375,12 +375,10 @@ function InteractiveStageCanvas({ url, title, onDownload, result, panelId }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [imgDims, setImgDims] = useState(null);
   const [imgError, setImgError] = useState(false);
-  const [currentSrc, setCurrentSrc] = useState(url);
   const containerRef = useRef(null);
   const dragStartRef = useRef({ x: 0, y: 0 });
 
   useEffect(() => {
-    setCurrentSrc(url);
     setImgError(false);
   }, [url]);
 
@@ -519,7 +517,7 @@ function InteractiveStageCanvas({ url, title, onDownload, result, panelId }) {
           />
         ) : (
           <img
-            src={currentSrc}
+            src={url}
             alt={title}
             draggable={false}
             onLoad={(e) => {
@@ -536,13 +534,7 @@ function InteractiveStageCanvas({ url, title, onDownload, result, panelId }) {
               userSelect: 'none',
               display: imgError ? 'none' : 'block',
             }}
-            onError={() => {
-              if (currentSrc && currentSrc.includes('/api/v1/artifacts/')) {
-                setCurrentSrc(currentSrc.replace('/api/v1/artifacts/', '/data/jobs/'));
-              } else {
-                setImgError(true);
-              }
-            }}
+            onError={() => setImgError(true)}
           />
         )}
       </div>

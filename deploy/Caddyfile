@@ -1,0 +1,32 @@
+{
+	admin off
+}
+
+{$SCENAV_SITE} {
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+	}
+
+	basic_auth {
+		import /etc/caddy/accounts
+	}
+
+	@backend path /health /api /api/*
+	handle @backend {
+		request_body {
+			max_size 27MiB
+		}
+		reverse_proxy api:8005 {
+			header_up X-SceneNav-User {http.auth.user.id}
+			header_up -Authorization
+		}
+	}
+
+	handle {
+		root * /srv
+		encode zstd gzip
+		file_server
+	}
+}

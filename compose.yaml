@@ -1,0 +1,60 @@
+services:
+  api:
+    build:
+      context: .
+      target: api
+    restart: unless-stopped
+    environment:
+      SCENAV_PRIVATE_BETA: "true"
+      SCENAV_CORS_ORIGINS: '["${SCENAV_ORIGIN:?Set SCENAV_ORIGIN to the browser origin}"]'
+      SCENAV_RESULTS_DIR: /var/lib/scenenav/jobs
+      SCENAV_DATA_DIR: /app/data
+      SCENAV_JOB_RETENTION_HOURS: ${SCENAV_JOB_RETENTION_HOURS:-24}
+      SCENAV_MAX_UPLOAD_MB: "12"
+      SCENAV_MAX_IMAGE_DIM: "4500"
+      SCENAV_MAX_CONCURRENT_MATCHES: ${SCENAV_MAX_CONCURRENT_MATCHES:-2}
+      SCENAV_MATCHES_PER_MINUTE: ${SCENAV_MATCHES_PER_MINUTE:-6}
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+      OPENCV_FOR_THREADS_NUM: "2"
+    volumes:
+      - jobs:/var/lib/scenenav/jobs
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8005/health', timeout=2).close()"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+      start_period: 15s
+    mem_limit: 3g
+    stop_grace_period: 40s
+  gateway:
+    build:
+      context: .
+      target: gateway
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      SCENAV_SITE: ${SCENAV_SITE:?Set SCENAV_SITE to the HTTPS domain}
+      NO_PROXY: api,localhost,127.0.0.1
+      no_proxy: api,localhost,127.0.0.1
+    ports:
+      - "${SCENAV_HTTP_BIND:-80}:80"
+      - "${SCENAV_HTTPS_BIND:-443}:443"
+    volumes:
+      - ${SCENAV_ACCOUNTS_FILE:?Set SCENAV_ACCOUNTS_FILE to the Caddy account file}:/etc/caddy/accounts:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [edge, backend]
+
+networks:
+  edge:
+  backend:
+    internal: true
+
+volumes:
+  jobs:
+  caddy-data:
+  caddy-config:

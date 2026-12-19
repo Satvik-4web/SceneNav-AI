@@ -4,12 +4,7 @@
  * All backend communication goes through this module.
  * The base URL is intentionally empty so that Vite's dev proxy handles
  * routing; in production set VITE_API_BASE_URL.
- *
- * Fully equipped with static cloud demo fallback guards to ensure smooth
- * execution on static hosts (e.g. Vercel) even when the Python server is offline.
  */
-
-import { getPresetFallbackResult, generateClientSideSimulation } from './presetResults';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 
@@ -46,7 +41,7 @@ export async function fetchCapabilities() {
     algorithms: ['ORB', 'SIFT'],
     supported_formats: ['JPEG', 'PNG', 'TIFF', 'image/png', 'image/jpeg', 'image/tiff'],
     georeferencing_supported: true,
-    mode: 'cloud_demo',
+    mode: 'offline',
   };
 }
 
@@ -70,43 +65,37 @@ export async function submitMatch(referenceFile, queryFile, params = {}, signal)
   form.append('min_inliers', String(params.min_inliers ?? 10));
   form.append('mutual_consistency', String(Boolean(params.mutual_consistency)));
 
-  let backendFailed = false;
+  let response;
   try {
-    const resp = await fetch(`${BASE_URL}/api/v1/match`, {
+    response = await fetch(`${BASE_URL}/api/v1/match`, {
       method: 'POST',
       body: form,
       signal,
     });
-
-    const contentType = resp.headers?.get ? (resp.headers.get('content-type') || '') : '';
-    const isJson = contentType.includes('application/json');
-
-    if (resp.ok && isJson) {
-      return await resp.json();
-    }
-    if (!resp.ok && isJson) {
-      const err = await resp.json().catch(() => ({}));
-      throw new Error(err.detail || `Server error (${resp.status})`);
-    }
-    backendFailed = true;
-  } catch (err) {
-    if (err.name === 'AbortError') throw err;
-    if (err.message && err.message.startsWith('Server error')) {
-      throw err;
-    }
-    backendFailed = true;
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new Error('Matching service is unavailable. Try again when it reconnects.');
   }
 
-  if (backendFailed) {
-    // 1. Check for verified benchmark pair / manual case result
-    const fallbackResult = await getPresetFallbackResult(referenceFile.name, queryFile.name, params);
-    if (fallbackResult) {
-      return fallbackResult;
-    }
-
-    // 2. Client-side simulation for custom uploaded images
-    return await generateClientSideSimulation(referenceFile, queryFile, params);
+  if (response.status === 413) {
+    throw new Error('The upload exceeds the server size limit.');
   }
+  if (response.status === 401) {
+    throw new Error('Sign in again before submitting a match.');
+  }
+  const contentType = response.headers.get('content-type') || '';
+  if (response.status >= 500 || !contentType.includes('application/json')) {
+    throw new Error('Matching service is unavailable. Try again when it reconnects.');
+  }
+  const body = await response.json();
+  if (!response.ok) {
+    const message = typeof body.detail === 'string' ? body.detail : `Match request failed (${response.status}).`;
+    throw new Error(message);
+  }
+  if (!body.job_id || !body.status) {
+    throw new Error('The matching service returned an invalid result. Try again.');
+  }
+  return body;
 }
 
 /**
@@ -199,21 +188,11 @@ export function artifactUrl(jobId, filename) {
  * Fetch a specific job result.
  */
 export async function fetchJob(jobId) {
-  try {
-    const resp = await fetch(`${BASE_URL}/api/v1/jobs/${jobId}`);
-    const contentType = resp.headers?.get ? (resp.headers.get('content-type') || '') : '';
-    if (resp.ok && contentType.includes('application/json')) {
-      return await resp.json();
-    }
-  } catch {
-    // Fallback to static job data
+  const response = await fetch(`${BASE_URL}/api/v1/jobs/${jobId}`);
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error(`Job fetch failed (${response.status}).`);
   }
-  const staticResp = await fetch(`/data/jobs/${jobId}/result.json`);
-  const staticContentType = staticResp.headers?.get ? (staticResp.headers.get('content-type') || '') : '';
-  if (staticResp.ok && staticContentType.includes('application/json')) {
-    return await staticResp.json();
-  }
-  throw new Error(`Job fetch failed: ${jobId}`);
+  return response.json();
 }
 
 /**

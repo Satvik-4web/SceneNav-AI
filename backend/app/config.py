@@ -4,15 +4,15 @@ All tunable parameters are read from environment variables with documented defau
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
     # Server
     host: str = "127.0.0.1"
-    port: int = 8000
+    port: int = 8005
     reload: bool = True
     log_level: str = "info"
 
@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     base_dir: Path = Path(__file__).resolve().parent.parent.parent
     results_dir: Path = Path(__file__).resolve().parent.parent.parent / "results"
     data_dir: Path = Path(__file__).resolve().parent.parent.parent / "data"
+
+    # Private beta runs on a private network behind its authenticating gateway.
+    private_beta: bool = False
+    max_concurrent_matches: int = Field(default=2, ge=1)
+    matches_per_minute: int = Field(default=6, ge=1)
+    job_retention_hours: int = Field(default=24, ge=1)
 
     # Upload limits
     max_upload_mb: int = 50

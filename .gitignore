@@ -69,3 +69,7 @@ scenenav_launch_film/out/
 *.mp4
 
 .vercel
+
+# Local private-beta deployment and account credentials
+/deploy/beta.env
+/deploy/accounts.caddy
