@@ -15,7 +15,9 @@ COPY frontend/public/data/research /srv/data/research
 FROM python:3.12-slim-bookworm AS api
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/backend
 WORKDIR /app
-RUN groupadd --gid 10001 scenenav && useradd --uid 10001 --gid 10001 --no-create-home scenenav \
+RUN apt-get update && apt-get install -y --no-install-recommends libexpat1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 scenenav && useradd --uid 10001 --gid 10001 --no-create-home scenenav \
     && install -d -o scenenav -g scenenav -m 0700 /var/lib/scenenav/jobs
 COPY --chown=scenenav:scenenav backend/app ./backend/app
 COPY --chown=scenenav:scenenav frontend/public/data ./data

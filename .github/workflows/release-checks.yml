@@ -3,7 +3,7 @@ name: Release checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, production-readiness]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,6 @@ jobs:
     env:
       PYTHONPATH: backend
       SCENAV_DATA_DIR: frontend/public/data
-      SCENAV_SCREENSHOT_DIR: ${{ runner.temp }}/scenenav-browser
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -54,6 +53,7 @@ jobs:
           SCENAV_MATCHES_PER_MINUTE=24
           BACKEND_URL=http://localhost:5300
           FRONTEND_URL=http://localhost:5300
+          SCENAV_SCREENSHOT_DIR=$RUNNER_TEMP/scenenav-browser
           SCENAV_TEST_USERNAME=ci
           SCENAV_TEST_PASSWORD=$password
           EOF_ENV
@@ -69,7 +69,7 @@ jobs:
         if: always()
         with:
           name: browser-screenshots
-          path: ${{ env.SCENAV_SCREENSHOT_DIR }}
+          path: ${{ runner.temp }}/scenenav-browser
       - name: Stop test stack
         if: always()
         run: docker compose down
