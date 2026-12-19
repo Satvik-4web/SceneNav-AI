@@ -188,21 +188,11 @@ export function artifactUrl(jobId, filename) {
  * Fetch a specific job result.
  */
 export async function fetchJob(jobId) {
-  try {
-    const resp = await fetch(`${BASE_URL}/api/v1/jobs/${jobId}`);
-    const contentType = resp.headers?.get ? (resp.headers.get('content-type') || '') : '';
-    if (resp.ok && contentType.includes('application/json')) {
-      return await resp.json();
-    }
-  } catch {
-    // Fallback to static job data
+  const response = await fetch(`${BASE_URL}/api/v1/jobs/${jobId}`);
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error(`Job fetch failed (${response.status}).`);
   }
-  const staticResp = await fetch(`/data/jobs/${jobId}/result.json`);
-  const staticContentType = staticResp.headers?.get ? (staticResp.headers.get('content-type') || '') : '';
-  if (staticResp.ok && staticContentType.includes('application/json')) {
-    return await staticResp.json();
-  }
-  throw new Error(`Job fetch failed: ${jobId}`);
+  return response.json();
 }
 
 /**

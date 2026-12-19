@@ -38,6 +38,8 @@ jobs:
           npm run lint
           npm test
           npm run build
+          test ! -e dist/data/jobs
+          test -f dist/data/research/experiment_record.json
       - name: Start private beta stack
         run: |
           password="$(python -c 'import secrets; print(secrets.token_urlsafe(20))')"
