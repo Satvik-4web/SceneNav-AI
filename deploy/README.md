@@ -4,7 +4,7 @@ The Compose stack runs a single FastAPI worker on a private container network. C
 
 ## If the frontend is already on Vercel
 
-Redeploy the frontend from the release branch to remove simulated matching. The Vercel static deployment can continue serving the research showcase. Use a separate hostname such as `beta.example.com` for the Compose stack so signed-in users reach the frontend and the API through the same HTTPS origin and the same access gateway.
+Redeploy the frontend from the release branch to remove simulated matching. In the Vercel project use the `frontend` root directory, the Vite preset, and Node.js 24. The Vercel static deployment can continue serving the research showcase. Use a separate hostname such as `beta.example.com` for the Compose stack so signed-in users reach the frontend and the API through the same HTTPS origin and the same access gateway.
 
 ## First deployment
 

@@ -38,6 +38,8 @@ services:
         condition: service_healthy
     environment:
       SCENAV_SITE: ${SCENAV_SITE:?Set SCENAV_SITE to the HTTPS domain}
+      NO_PROXY: api,localhost,127.0.0.1
+      no_proxy: api,localhost,127.0.0.1
     ports:
       - "${SCENAV_HTTP_BIND:-80}:80"
       - "${SCENAV_HTTPS_BIND:-443}:443"

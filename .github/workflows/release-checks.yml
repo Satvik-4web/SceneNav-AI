@@ -3,7 +3,7 @@ name: Release checks
 on:
   pull_request:
   push:
-    branches: [main, production-readiness]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
